@@ -2,6 +2,7 @@ import calendar
 import shutil
 from datetime import date, datetime
 from pathlib import Path
+from hashlib import sha256
 
 from PIL import Image
 
@@ -32,6 +33,17 @@ def get_photo_date(path):
     return datetime.fromtimestamp(path.stat().st_mtime).date()
 
 
+def file_hash(path):
+    h = sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(1024 * 1024)   # read up to 1 MB
+            if not chunk:                 # empty bytes means end of file
+                break
+            h.update(chunk)               # feed this chunk into the hash
+    return h.hexdigest()
+
+
 def unique_destination(dest_dir, filename):
     """Avoid overwriting: photo.jpg -> photo_1.jpg -> photo_2.jpg ..."""
     target = dest_dir / filename
@@ -54,17 +66,25 @@ def process_folder(folder_path, on_progress=lambda done, total: None):
         if p.is_file()
         and p.suffix.lower() in PHOTO_EXTENSIONS
         and not any(part.startswith(OUTPUT_PREFIX) for part in p.relative_to(root).parts)
+        and not any(part.startswith("__duplicates_found__") for part in p.relative_to(root).parts[:-1])
     ]
     total = len(photos)
 
     output_root.mkdir(exist_ok=True)
 
+    photo_dict = {}
     for done, photo in enumerate(photos, start=1):
         try:
-            taken = get_photo_date(photo)
+            key = file_hash(photo)
+            if photo_dict.get(key) == 1:
+                dest_dir = output_root / "__duplicates_found__"
+                dest_dir.mkdir(parents=True, exist_ok=True)
+            else:
+                photo_dict[key] = 1
+                taken = get_photo_date(photo)
 
-            dest_dir = output_root / str(taken.year) / f"{taken.month:02d}_{calendar.month_name[taken.month]}"
-            dest_dir.mkdir(parents=True, exist_ok=True)
+                dest_dir = output_root / str(taken.year) / f"{taken.month:02d}_{calendar.month_name[taken.month]}"
+                dest_dir.mkdir(parents=True, exist_ok=True)
 
             shutil.move(str(photo), str(unique_destination(dest_dir, photo.name)))
         except Exception as e:
