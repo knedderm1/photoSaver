@@ -64,9 +64,10 @@ def process_folder(folder_path, on_progress=lambda done, total: None):
     photos = [
         p for p in root.rglob("*")
         if p.is_file()
-        and p.suffix.lower() in PHOTO_EXTENSIONS
         and not any(part.startswith(OUTPUT_PREFIX) for part in p.relative_to(root).parts)
         and not any(part.startswith("__duplicates_found__") for part in p.relative_to(root).parts[:-1])
+        and not any(part.startswith("__other_files__") for part in p.relative_to(root).parts[:-1])
+
     ]
     total = len(photos)
 
@@ -75,18 +76,23 @@ def process_folder(folder_path, on_progress=lambda done, total: None):
     photo_dict = {}
     for done, photo in enumerate(photos, start=1):
         try:
-            key = file_hash(photo)
-            if photo_dict.get(key) == 1:
-                dest_dir = output_root / "__duplicates_found__"
-                dest_dir.mkdir(parents=True, exist_ok=True)
+            if photo.suffix.lower() in PHOTO_EXTENSIONS:
+                key = file_hash(photo)
+                if photo_dict.get(key) == 1:
+                    dest_dir = output_root / "__duplicates_found__"
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                else:
+                    photo_dict[key] = 1
+                    taken = get_photo_date(photo)
+
+                    dest_dir = output_root / str(taken.year) / f"{taken.month:02d}_{calendar.month_name[taken.month]}"
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+
+                shutil.move(str(photo), str(unique_destination(dest_dir, photo.name)))
             else:
-                photo_dict[key] = 1
-                taken = get_photo_date(photo)
-
-                dest_dir = output_root / str(taken.year) / f"{taken.month:02d}_{calendar.month_name[taken.month]}"
+                dest_dir = output_root / "__other_files__"
                 dest_dir.mkdir(parents=True, exist_ok=True)
-
-            shutil.move(str(photo), str(unique_destination(dest_dir, photo.name)))
+                shutil.move(str(photo), str(unique_destination(dest_dir, photo.name)))
         except Exception as e:
             print(f"Skipped {photo.name}: {type(e).__name__}: {e}")
 
